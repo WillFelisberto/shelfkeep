@@ -96,6 +96,34 @@ export class ItemRepository {
     return row ? this.mapRowToItem(row) : null;
   }
 
+  hasSku(sku: string): boolean {
+    return this.db.prepare('SELECT 1 FROM items WHERE sku = ?').get(sku) !== undefined;
+  }
+
+  inTransaction<T>(operation: () => T): T {
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const result = operation();
+      this.db.exec('COMMIT');
+      return result;
+    } catch (error) {
+      // SQLite can roll back automatically. Older Node 22 builds lack this getter.
+      if (this.db.isTransaction !== false) {
+        try {
+          this.db.exec('ROLLBACK');
+        } catch (rollbackError) {
+          const alreadyRolledBack = rollbackError instanceof Error
+            && 'code' in rollbackError && rollbackError.code === 'ERR_SQLITE_ERROR'
+            && rollbackError.message === 'cannot rollback - no transaction is active';
+          if (!alreadyRolledBack) {
+            throw new AggregateError([error, rollbackError], 'Inventory transaction and rollback failed');
+          }
+        }
+      }
+      throw error;
+    }
+  }
+
   create(data: CreateItemDTO): Item {
     const tagsJson = data.tags ? JSON.stringify(data.tags) : JSON.stringify([]);
     const condition = data.condition || 'good';

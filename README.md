@@ -92,6 +92,27 @@ npm start
 - `PATCH /api/items/:id` - Update item properties or move location
 - `DELETE /api/items/:id` - Remove an item from inventory
 
+### CSV item import
+
+Send an uncompressed UTF-8 CSV to `POST /api/items/import` with `Content-Type: text/csv`. Preview is the default. Add `?dryRun=false` to import once the input passes validation.
+
+```csv
+name,category,quantity,locationId,sku,description
+"Clamp, large",Tools,3,1,0007,"Top shelf"
+Spare jaws,Tools,0,1,0008,
+```
+
+Use existing numeric location IDs. Quantity is a non-negative integer. The required headers are `name`, `category`, `quantity` and `locationId`. Optional fields are `sku` and `description`. SKUs stay exact text, including leading zeros and surrounding spaces. An empty SKU cell is omitted. Provide a URL-encoded JSON object as the `mapping` query parameter to name different headers, for example `{"name":"Item name","sku":"Item code"}`. Unmapped fields use their standard header names. Extra source columns are ignored.
+
+```sh
+curl -H "Content-Type: text/csv" --data-binary @items.csv http://localhost:3000/api/items/import
+curl -H "Content-Type: text/csv" --data-binary @items.csv "http://localhost:3000/api/items/import?dryRun=false"
+```
+
+A valid preview returns 200 with the first 20 mapped rows and writes nothing. A successful import returns 201 with the number of items created. Each item and its creation audit entry commit in one SQLite transaction for the entire file. Imports create items only. Existing SKUs and repeated non-blank SKUs within a file are reported as errors. Validation is repeated against the database when committing, since inventory can change after preview.
+
+The import accepts quoted commas, doubled quotes, multiline fields, and LF or CRLF line endings. Empty physical lines between records are skipped. Limits are 1 MiB, 1,000 data records, and 100 columns. Invalid CSV or rows return 422 with errors labelled by the starting physical line, with an item field when applicable. Imports exceeding a limit return 413. If an item or audit write fails, the batch rolls back and reports the affected line with status 500. The report includes the dry-run flag, the number of data records read and the number of items imported.
+
 ### System Health
 - `GET /health` - Service health and database status check
 
